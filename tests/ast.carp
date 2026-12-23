@@ -61,6 +61,13 @@
                      Dynamic.Map.=)
 
   (assert-dynamic-op test
+                     {'value '#"a"
+                      'type 'pattern}
+                     (AST.ann '#"a")
+                     "annotates pattern literal"
+                     Dynamic.Map.=)
+
+  (assert-dynamic-op test
                      {'value '()
                       'type 'unit}
                      (AST.ann '())
@@ -77,6 +84,13 @@
                       'type 'array}
                      (AST.ann '[1 2])
                      "annotates array literal"
+                     Dynamic.Map.=)
+
+  (assert-dynamic-op test
+                     {'value '$[1 2]
+                      'type 'static-array}
+                     (AST.ann '$[1 2])
+                     "annotates static array literal"
                      Dynamic.Map.=)
 
   (assert-dynamic-op test
@@ -159,6 +173,15 @@
                      Dynamic.Map.=)
 
   (assert-dynamic-op test
+                     {'value '(do)
+                      'type 'do
+                      'body '()
+                      'returns nil}
+                     (AST.ann '(do))
+                     "annotates empty do"
+                     Dynamic.Map.=)
+
+  (assert-dynamic-op test
                      {'value '(while true 1)
                       'type 'while
                       'condition {'value true
@@ -192,6 +215,19 @@
                              'type 'symbol}}
                      (AST.ann '(quote foo))
                      "annotates quote"
+                     Dynamic.Map.=)
+
+  (assert-dynamic-op test
+                     {'value '(quote a b)
+                      'type 'application
+                      'function {'value 'quote
+                                 'type 'symbol}
+                      'arguments (list {'value 'a
+                                        'type 'symbol}
+                                       {'value 'b
+                                        'type 'symbol})}
+                     (AST.ann '(quote a b))
+                     "annotates quote with two arguments as application"
                      Dynamic.Map.=)
 
   (assert-dynamic-op test
@@ -229,6 +265,15 @@
                          (Just [a])
                          (Nothing [])))
                      "annotates generic sum deftype"
+                     Dynamic.Map.=)
+
+  (assert-dynamic-op test
+                     {'value '(deftype Opaque)
+                      'type 'deftype
+                      'name 'Opaque
+                      'cases '()}
+                     (AST.ann '(deftype Opaque))
+                     "annotates opaque deftype"
                      Dynamic.Map.=)
 
   (assert-dynamic-op test
@@ -441,11 +486,21 @@
   (assert-dynamic-op test "hi" (AST.unann (AST.ann '"hi")) "roundtrip string" =)
   (assert-dynamic-op test true (AST.unann (AST.ann 'true)) "roundtrip boolean" =)
   (assert-dynamic-op test \a (AST.unann (AST.ann '\a)) "roundtrip character" =)
+  (assert-dynamic-op test
+                     '#"a"
+                     (AST.unann (AST.ann '#"a"))
+                     "roundtrip pattern"
+                     =)
   (assert-dynamic-op test '() (AST.unann (AST.ann '())) "roundtrip unit" =)
   (assert-dynamic-op test
                      '[1 2 3]
                      (AST.unann (AST.ann '[1 2 3]))
                      "roundtrip array"
+                     =)
+  (assert-dynamic-op test
+                     '$[1 (g 2)]
+                     (AST.unann (AST.ann '$[1 (g 2)]))
+                     "roundtrip static array"
                      =)
   (assert-dynamic-op test
                      '(a 1 2)
@@ -478,6 +533,11 @@
                      "roundtrip do"
                      =)
   (assert-dynamic-op test
+                     '(do)
+                     (AST.unann (AST.ann '(do)))
+                     "roundtrip empty do"
+                     =)
+  (assert-dynamic-op test
                      '(while true 1)
                      (AST.unann (AST.ann '(while true 1)))
                      "roundtrip while"
@@ -491,6 +551,11 @@
                      '(quote foo)
                      (AST.unann (AST.ann '(quote foo)))
                      "roundtrip quote"
+                     =)
+  (assert-dynamic-op test
+                     '(List.in? t '(quote ref deref))
+                     (AST.unann (AST.ann '(List.in? t '(quote ref deref))))
+                     "roundtrip quoted list headed by quote"
                      =)
   (assert-dynamic-op test
                      '(deftype Foo [x Int])
@@ -550,6 +615,11 @@
                            (Just [a])
                            (Nothing []))))
                      "roundtrip generic sum deftype"
+                     =)
+  (assert-dynamic-op test
+                     '(deftype (Box a))
+                     (AST.unann (AST.ann '(deftype (Box a))))
+                     "roundtrip generic opaque deftype"
                      =)
   (assert-dynamic-op test
                      '(register foo (Fn [] Int))
@@ -699,6 +769,15 @@
                      "annotates doc"
                      Dynamic.Map.=)
 
+  (assert-dynamic-op test
+                     {'value '(doc foo "a" "b")
+                      'type 'doc
+                      'name 'foo
+                      'parts '("a" "b")}
+                     (AST.ann '(doc foo "a" "b"))
+                     "annotates multi-part doc"
+                     Dynamic.Map.=)
+
   ; roundtrips for new builtins
   (assert-dynamic-op test
                      '(address x)
@@ -731,6 +810,11 @@
                      "roundtrip doc"
                      =)
   (assert-dynamic-op test
+                     '(doc foo ("a" true) "b")
+                     (AST.unann (AST.ann '(doc foo ("a" true) "b")))
+                     "roundtrip multi-part doc"
+                     =)
+  (assert-dynamic-op test
                      '(defn f [a b] (let [c (+ a b)] (if (> c 0) c 0)))
                      (AST.unann
                        (AST.ann
@@ -758,6 +842,13 @@
                                   'cases
                                   (append (Map.get a 'cases) '((Green []))))))
                      "rewrite deftype by adding a variant via the annotation"
+                     =)
+
+  (assert-dynamic-op test
+                     '(doc foo "c" "d")
+                     (AST.unann
+                       (Map.put (AST.ann '(doc foo "a" "b")) 'parts '("c" "d")))
+                     "rewrite doc parts via the annotation"
                      =)
 
   ; reader sugar: &x and ~x
