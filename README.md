@@ -82,13 +82,13 @@ Every Carp special form plus every literal kind has a variant tag:
 
 | Category | Tags |
 |---|---|
-| Literals | `symbol` `string` `boolean` `character` `number` `unit` `array` |
-| Bindings | `def` `defn` `let` `fn` |
-| Types | `deftype` `register` `register-type` |
-| Modules | `defmodule` `with` |
+| Literals | `symbol` `string` `boolean` `character` `pattern` `number` `unit` `array` `static-array` |
+| Bindings | `def` `defn` `defmacro` `let` `fn` |
+| Types | `deftype` `definterface` `register` `register-type` |
+| Modules | `defmodule` `with` `use` `load` |
 | Control flow | `do` `while` `if` `match` `match-ref` `break` |
-| Value ops | `quote` `ref` `deref` `the` `set!` |
-| Other | `application` |
+| Value ops | `quote` `ref` `deref` `address` `the` `set!` |
+| Other | `application` `doc` |
 
 `AST.ann` docstring enumerates the per-variant fields; use
 `(print-doc AST.ann)` at the REPL.

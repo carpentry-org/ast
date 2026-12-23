@@ -30,7 +30,7 @@ of def/defn/let/match/register/etc.")
       {'value l
        'type 'do
        'body body
-       'returns (last body)}))
+       'returns (if (empty? body) nil (last body))}))
 
   (hidden ann-while)
   (defndynamic ann-while [l]
@@ -47,6 +47,13 @@ of def/defn/let/match/register/etc.")
      'then (AST.ann (caddr l))
      'else (AST.ann (cadddr l))})
 
+  (hidden ann-application)
+  (defndynamic ann-application [l]
+    {'value l
+     'type 'application
+     'function (AST.ann (car l))
+     'arguments (map AST.ann (cdr l))})
+
   (hidden ann-quote)
   (defndynamic ann-quote [l] {'value l
                               'type 'quote
@@ -54,7 +61,7 @@ of def/defn/let/match/register/etc.")
 
   (hidden ann-deftype)
   (defndynamic ann-deftype [l]
-    (if (array? (caddr l))
+    (if (and (= (length l) 3) (array? (caddr l)))
       {'value l
        'type 'deftype
        'name (cadr l)
@@ -98,13 +105,11 @@ of def/defn/let/match/register/etc.")
              'name name
              'body (caddr l)
              'external-name nil})
-        (= len 4)
-          {'value l
-           'type 'register-type
-           'name name
-           'body (cadddr l)
-           'external-name (caddr l)}
-        (macro-error (list "ann-register-type: invalid form " l)))))
+        {'value l
+         'type 'register-type
+         'name name
+         'body (cadddr l)
+         'external-name (caddr l)})))
 
   (hidden ann-defmodule)
   (defndynamic ann-defmodule [l]
@@ -222,16 +227,23 @@ of def/defn/let/match/register/etc.")
                             'module (cadr l)})
 
   (hidden ann-load)
-  (defndynamic ann-load [l] {'value l
-                             'type 'load
-                             'path (cadr l)})
+  (defndynamic ann-load [l]
+    {'value l
+     'type 'load
+     'path (cadr l)
+     'file (if (= (length l) 3) (caddr l) nil)})
 
   (hidden ann-doc)
   (defndynamic ann-doc [l]
-    {'value l
-     'type 'doc
-     'name (cadr l)
-     'docstring (caddr l)})
+    (if (and (= (length l) 3) (string? (caddr l)))
+      {'value l
+       'type 'doc
+       'name (cadr l)
+       'docstring (caddr l)}
+      {'value l
+       'type 'doc
+       'name (cadr l)
+       'parts (cddr l)}))
 
   (hidden BUILTINS)
   (defdynamic BUILTINS
@@ -269,17 +281,34 @@ of def/defn/let/match/register/etc.")
   (defndynamic head-key [l]
     (let [t (dynamic-type (car l))] (if (List.in? t '(ref deref)) t (car l))))
 
+  ; whether `l` has the shape of the special form `key`
+  (hidden fits?)
+  (defndynamic fits? [key l]
+    (let [n (length l)]
+      (cond
+        (= key 'do) true
+        (= key 'break) (= n 1)
+        (List.in? key '(quote ref deref address use)) (= n 2)
+        (List.in? key '(def defdynamic while fn set! the definterface)) (= n 3)
+        (List.in? key '(defn defndynamic defmacro if)) (= n 4)
+        (List.in? key '(deftype defmodule with doc)) (> n 1)
+        (= key 'let)
+          (and (= n 3) (and (array? (cadr l)) (even? (length (cadr l)))))
+        (List.in? key '(match match-ref)) (even? n)
+        (= key 'load) (or (= n 2) (= n 3))
+        (= key 'register) (or (= n 3) (= n 4))
+        (= key 'register-type) (and (> n 1) (< n 5))
+        false)))
+
   (hidden ann-list)
   (defndynamic ann-list [l]
-    (cond
-      (empty? l) {'value l
-                  'type 'unit}
-      (Map.contains? AST.BUILTINS (AST.head-key l))
-        (let [f (Map.get AST.BUILTINS (AST.head-key l))] (f l))
+    (if (empty? l)
       {'value l
-       'type 'application
-       'function (AST.ann (car l))
-       'arguments (map AST.ann (cdr l))}))
+       'type 'unit}
+      (let [key (AST.head-key l)]
+        (if (and (Map.contains? AST.BUILTINS key) (AST.fits? key l))
+          (let [f (Map.get AST.BUILTINS key)] (f l))
+          (AST.ann-application l)))))
 
   (doc ann "annotates a Carp source form with structural metadata.
 
@@ -288,7 +317,10 @@ two common keys: `'value` holds the original form, and `'type` is a
 variant tag. Additional keys depend on the tag.
 
 Literals:
-- `'symbol`, `'string`, `'boolean`, `'character`: just `'value`.
+- `'symbol`, `'string`, `'boolean`, `'character`, `'pattern`: just
+  `'value`.
+- `'static-array`: just `'value`; the elements of a `$[...]` literal are
+  not annotated.
 - `'number`: `'value` and `'width` (one of `'int` `'long` `'float`
   `'double` `'byte`).
 - `'unit`: the empty list `()`.
@@ -299,15 +331,16 @@ Special forms:
 - `'def`: `'name`, `'bound-to`, `'static?` (false for `defdynamic`).
 - `'defn`: `'name`, `'arguments` (raw), `'body`, `'static?`
   (false for `defndynamic`).
-- `'do`: `'body` (list), `'returns` (last element).
+- `'do`: `'body` (list), `'returns` (last element, `nil` for `(do)`).
 - `'while`: `'condition`, `'body`.
 - `'if`: `'condition`, `'then`, `'else`.
 - `'quote`, `'ref`, `'deref`: `'body`. The reader sugars `&x` and `~x`
   annotate as `'ref` and `'deref`, exactly like the longhand
   `(ref x)` and `(deref x)`.
 - `'deftype`: `'name`, plus either `'body` (raw members) for a product
-  type or `'cases` (list of raw variant forms) for a sum type. `unann`
-  emits a sum type whenever `'cases` is present and non-`nil`.
+  type or `'cases` (list of raw variant forms, empty for an opaque
+  type) for a sum type. `unann` emits a product type when `'cases` is
+  `nil` and `'body` is not, and a sum type otherwise.
 - `'register`: `'name`, `'signature` (raw), `'external-name` (string
   or `nil`).
 - `'register-type`: `'name`, `'body` (raw members or `'unknown`),
@@ -326,8 +359,14 @@ Special forms:
 - `'defmacro`: `'name`, `'arguments` (raw), `'body`.
 - `'definterface`: `'name`, `'signature` (raw).
 - `'use`: `'module` (raw).
-- `'load`: `'path` (raw).
-- `'doc`: `'name`, `'docstring`.
+- `'load`: `'path` (raw), `'file` (raw or `nil`).
+- `'doc`: `'name`, plus `'docstring` for a single string or `'parts`
+  (list of the raw strings and `(\"text\" bool)` pairs) for any other
+  doc. `unann` emits the parts when `'docstring` is `nil`.
+
+A list headed by a special form's name but without its shape is an
+`'application`: a threading step such as `(ref)`, a template such as
+`(let %bindings %body)`, or a `let` with several bodies.
 
 Unknown forms produce a `macro-error`.")
   (defndynamic ann [l]
@@ -346,15 +385,19 @@ Unknown forms produce a `macro-error`.")
                                   'type 'boolean}
       (= (dynamic-type l) 'char) {'value l
                                   'type 'character}
+      (List.in? (dynamic-type l) '(pattern static-array))
+        {'value l
+         'type (dynamic-type l)}
       (macro-error
         (list "ann got an unexpected value: " l " of type " (dynamic-type l)))))
 
   (hidden unann-deftype)
   (defndynamic unann-deftype [m]
     (let [name (Map.get m 'name)
+          body (Map.get m 'body)
           cases (Map.get m 'cases)]
-      (if (= nil cases)
-        (list 'deftype name (Map.get m 'body))
+      (if (and (= nil cases) (/= nil body))
+        (list 'deftype name body)
         (cons 'deftype (cons name cases)))))
 
   (hidden unann-register)
@@ -376,6 +419,13 @@ Unknown forms produce a `macro-error`.")
         has-body (list 'register-type name body)
         has-ext (list 'register-type name extname)
         (list 'register-type name))))
+
+  (hidden unann-load)
+  (defndynamic unann-load [m]
+    (let [file (Map.get m 'file)]
+      (if (= nil file)
+        (list 'load (Map.get m 'path))
+        (list 'load (Map.get m 'path) file))))
 
   (hidden unann-let-bindings-list)
   (defndynamic unann-let-bindings-list [bindings]
@@ -413,7 +463,8 @@ produce a `macro-error`.")
   (defndynamic unann [m]
     (let [tag (Map.get m 'type)]
       (cond
-        (List.in? tag '(symbol string boolean character number))
+        (List.in? tag
+                  '(symbol string boolean character number pattern static-array))
           (Map.get m 'value)
         (= tag 'unit) '()
         (= tag 'array) (collect-into (map AST.unann (Map.get m 'value)) array)
@@ -481,6 +532,9 @@ produce a `macro-error`.")
         (= tag 'definterface)
           (list 'definterface (Map.get m 'name) (Map.get m 'signature))
         (= tag 'use) (list 'use (Map.get m 'module))
-        (= tag 'load) (list 'load (Map.get m 'path))
-        (= tag 'doc) (list 'doc (Map.get m 'name) (Map.get m 'docstring))
+        (= tag 'load) (AST.unann-load m)
+        (= tag 'doc)
+          (if (= nil (Map.get m 'docstring))
+            (cons 'doc (cons (Map.get m 'name) (Map.get m 'parts)))
+            (list 'doc (Map.get m 'name) (Map.get m 'docstring)))
         (macro-error (list "unann: unknown type tag " tag))))))
