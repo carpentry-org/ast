@@ -232,9 +232,11 @@ of def/defn/let/match/register/etc.")
                             'module (cadr l)})
 
   (hidden ann-load)
-  (defndynamic ann-load [l] {'value l
-                             'type 'load
-                             'path (cadr l)})
+  (defndynamic ann-load [l]
+    {'value l
+     'type 'load
+     'path (cadr l)
+     'file (if (= (length l) 3) (caddr l) nil)})
 
   (hidden ann-doc)
   (defndynamic ann-doc [l]
@@ -319,12 +321,12 @@ Special forms:
 - `'if`: `'condition`, `'then`, `'else`.
 - `'quote`, `'ref`, `'deref`: `'body`. The reader sugars `&x` and `~x`
   annotate as `'ref` and `'deref`, exactly like the longhand
-  `(ref x)` and `(deref x)`. A `quote` without exactly one argument,
-  which can only occur inside quoted data, is an `'application`.
+  `(ref x)` and `(deref x)`. A `quote` without exactly one argument is
+  an `'application`.
 - `'deftype`: `'name`, plus either `'body` (raw members) for a product
   type or `'cases` (list of raw variant forms, empty for an opaque
-  type) for a sum type. `unann` emits a sum type whenever `'cases` is
-  present.
+  type) for a sum type. `unann` emits a product type when `'cases` is
+  `nil` and `'body` is not, and a sum type otherwise.
 - `'register`: `'name`, `'signature` (raw), `'external-name` (string
   or `nil`).
 - `'register-type`: `'name`, `'body` (raw members or `'unknown`),
@@ -343,10 +345,10 @@ Special forms:
 - `'defmacro`: `'name`, `'arguments` (raw), `'body`.
 - `'definterface`: `'name`, `'signature` (raw).
 - `'use`: `'module` (raw).
-- `'load`: `'path` (raw).
+- `'load`: `'path` (raw), `'file` (raw or `nil`).
 - `'doc`: `'name`, plus `'docstring` for a single string or `'parts`
   (list of the raw strings and `(\"text\" bool)` pairs) for any other
-  doc. `unann` emits the parts whenever `'parts` is present.
+  doc. `unann` emits the parts when `'docstring` is `nil`.
 
 Unknown forms produce a `macro-error`.")
   (defndynamic ann [l]
@@ -374,10 +376,11 @@ Unknown forms produce a `macro-error`.")
   (hidden unann-deftype)
   (defndynamic unann-deftype [m]
     (let [name (Map.get m 'name)
+          body (Map.get m 'body)
           cases (Map.get m 'cases)]
-      (if (Map.contains? m 'cases)
-        (cons 'deftype (cons name cases))
-        (list 'deftype name (Map.get m 'body)))))
+      (if (and (= nil cases) (/= nil body))
+        (list 'deftype name body)
+        (cons 'deftype (cons name cases)))))
 
   (hidden unann-register)
   (defndynamic unann-register [m]
@@ -398,6 +401,13 @@ Unknown forms produce a `macro-error`.")
         has-body (list 'register-type name body)
         has-ext (list 'register-type name extname)
         (list 'register-type name))))
+
+  (hidden unann-load)
+  (defndynamic unann-load [m]
+    (let [file (Map.get m 'file)]
+      (if (= nil file)
+        (list 'load (Map.get m 'path))
+        (list 'load (Map.get m 'path) file))))
 
   (hidden unann-let-bindings-list)
   (defndynamic unann-let-bindings-list [bindings]
@@ -504,9 +514,9 @@ produce a `macro-error`.")
         (= tag 'definterface)
           (list 'definterface (Map.get m 'name) (Map.get m 'signature))
         (= tag 'use) (list 'use (Map.get m 'module))
-        (= tag 'load) (list 'load (Map.get m 'path))
+        (= tag 'load) (AST.unann-load m)
         (= tag 'doc)
-          (if (Map.contains? m 'parts)
+          (if (= nil (Map.get m 'docstring))
             (cons 'doc (cons (Map.get m 'name) (Map.get m 'parts)))
             (list 'doc (Map.get m 'name) (Map.get m 'docstring)))
         (macro-error (list "unann: unknown type tag " tag))))))
