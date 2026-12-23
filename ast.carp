@@ -55,12 +55,9 @@ of def/defn/let/match/register/etc.")
      'arguments (map AST.ann (cdr l))})
 
   (hidden ann-quote)
-  (defndynamic ann-quote [l]
-    (if (= (length l) 2)
-      {'value l
-       'type 'quote
-       'body (AST.ann (cadr l))}
-      (AST.ann-application l)))
+  (defndynamic ann-quote [l] {'value l
+                              'type 'quote
+                              'body (AST.ann (cadr l))})
 
   (hidden ann-deftype)
   (defndynamic ann-deftype [l]
@@ -108,13 +105,11 @@ of def/defn/let/match/register/etc.")
              'name name
              'body (caddr l)
              'external-name nil})
-        (= len 4)
-          {'value l
-           'type 'register-type
-           'name name
-           'body (cadddr l)
-           'external-name (caddr l)}
-        (macro-error (list "ann-register-type: invalid form " l)))))
+        {'value l
+         'type 'register-type
+         'name name
+         'body (cadddr l)
+         'external-name (caddr l)})))
 
   (hidden ann-defmodule)
   (defndynamic ann-defmodule [l]
@@ -286,14 +281,34 @@ of def/defn/let/match/register/etc.")
   (defndynamic head-key [l]
     (let [t (dynamic-type (car l))] (if (List.in? t '(ref deref)) t (car l))))
 
+  ; whether `l` has the shape of the special form `key`
+  (hidden fits?)
+  (defndynamic fits? [key l]
+    (let [n (length l)]
+      (cond
+        (= key 'do) true
+        (= key 'break) (= n 1)
+        (List.in? key '(quote ref deref address use)) (= n 2)
+        (List.in? key '(def defdynamic while fn set! the definterface)) (= n 3)
+        (List.in? key '(defn defndynamic defmacro if)) (= n 4)
+        (List.in? key '(deftype defmodule with doc)) (> n 1)
+        (= key 'let)
+          (and (= n 3) (and (array? (cadr l)) (even? (length (cadr l)))))
+        (List.in? key '(match match-ref)) (even? n)
+        (= key 'load) (or (= n 2) (= n 3))
+        (= key 'register) (or (= n 3) (= n 4))
+        (= key 'register-type) (and (> n 1) (< n 5))
+        false)))
+
   (hidden ann-list)
   (defndynamic ann-list [l]
-    (cond
-      (empty? l) {'value l
-                  'type 'unit}
-      (Map.contains? AST.BUILTINS (AST.head-key l))
-        (let [f (Map.get AST.BUILTINS (AST.head-key l))] (f l))
-      (AST.ann-application l)))
+    (if (empty? l)
+      {'value l
+       'type 'unit}
+      (let [key (AST.head-key l)]
+        (if (and (Map.contains? AST.BUILTINS key) (AST.fits? key l))
+          (let [f (Map.get AST.BUILTINS key)] (f l))
+          (AST.ann-application l)))))
 
   (doc ann "annotates a Carp source form with structural metadata.
 
@@ -321,8 +336,7 @@ Special forms:
 - `'if`: `'condition`, `'then`, `'else`.
 - `'quote`, `'ref`, `'deref`: `'body`. The reader sugars `&x` and `~x`
   annotate as `'ref` and `'deref`, exactly like the longhand
-  `(ref x)` and `(deref x)`. A `quote` without exactly one argument is
-  an `'application`.
+  `(ref x)` and `(deref x)`.
 - `'deftype`: `'name`, plus either `'body` (raw members) for a product
   type or `'cases` (list of raw variant forms, empty for an opaque
   type) for a sum type. `unann` emits a product type when `'cases` is
@@ -349,6 +363,10 @@ Special forms:
 - `'doc`: `'name`, plus `'docstring` for a single string or `'parts`
   (list of the raw strings and `(\"text\" bool)` pairs) for any other
   doc. `unann` emits the parts when `'docstring` is `nil`.
+
+A list headed by a special form's name but without its shape is an
+`'application`: a threading step such as `(ref)`, a template such as
+`(let %bindings %body)`, or a `let` with several bodies.
 
 Unknown forms produce a `macro-error`.")
   (defndynamic ann [l]

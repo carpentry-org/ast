@@ -558,6 +558,75 @@
                      "roundtrip quoted list headed by quote"
                      =)
   (assert-dynamic-op test
+                     '(==> x
+                           (ref)
+                           (deref)
+                           (address)
+                           (the Int)
+                           (set! y)
+                           (while z)
+                           (if a b)
+                           (let [a 1])
+                           (match-ref (Just a) @a))
+                     (AST.unann
+                       (AST.ann
+                         '(==> x
+                               (ref)
+                               (deref)
+                               (address)
+                               (the Int)
+                               (set! y)
+                               (while z)
+                               (if a b)
+                               (let [a 1])
+                               (match-ref (Just a) @a))))
+                     "roundtrip threading steps headed by special forms"
+                     =)
+  (assert-dynamic-op test
+                     '`(match %x %@cases)
+                     (AST.unann (AST.ann '`(match %x %@cases)))
+                     "roundtrip match template with spliced cases"
+                     =)
+  (assert-dynamic-op test
+                     '(list `(let %bindings %body) `(let [%@bindings] %body))
+                     (AST.unann
+                       (AST.ann
+                         '(list `(let %bindings %body) `(let [%@bindings] %body))))
+                     "roundtrip let templates with unquoted bindings"
+                     =)
+  (assert-dynamic-op test
+                     '(let [a 1] (f a) (g a))
+                     (AST.unann (AST.ann '(let [a 1] (f a) (g a))))
+                     "roundtrip let with several bodies"
+                     =)
+  (assert-dynamic-op test
+                     '((use) (use A B)
+                             (break a)
+                             (def a b c)
+                             (if a b c d)
+                             (load)
+                             (load "a" "b" "c")
+                             (register a)
+                             (register a b "c" d)
+                             (register-type)
+                             (register-type a "b" c d)
+                             (doc))
+                     (AST.unann
+                       (AST.ann
+                         '((use) (use A B)
+                                 (break a)
+                                 (def a b c)
+                                 (if a b c d)
+                                 (load)
+                                 (load "a" "b" "c")
+                                 (register a)
+                                 (register a b "c" d)
+                                 (register-type)
+                                 (register-type a "b" c d)
+                                 (doc))))
+                     "roundtrip quoted lists too short or too long for their head"
+                     =)
+  (assert-dynamic-op test
                      '(deftype Foo [x Int])
                      (AST.unann (AST.ann '(deftype Foo [x Int])))
                      "roundtrip deftype"
